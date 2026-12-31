@@ -1,19 +1,23 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Search, MapPin, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Search, MapPin, X, DollarSign } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { searchPlacesAction, type PlaceResult } from "@/lib/actions/maps";
+import { parseMaxPrice, rideSearchHref, type RideSearchFilters } from "@/lib/ride-search";
 
-export function RideSearchBar() {
+export function RideSearchBar({ filters }: { filters: RideSearchFilters }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-
-  const [query, setQuery] = useState(searchParams.get("destination") || "");
-  const [date, setDate] = useState(searchParams.get("date") || "");
+  const [query, setQuery] = useState(filters.destination ?? "");
+  const [date, setDate] = useState(filters.date ?? "");
+  const [price, setPrice] = useState(
+    filters.maxPriceCents === undefined ? "" : (filters.maxPriceCents / 100).toFixed(2)
+  );
+  const [priceError, setPriceError] = useState("");
+  const [sort, setSort] = useState(filters.lowestPriceFirst ? "price" : "time");
   const [suggestions, setSuggestions] = useState<PlaceResult[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -31,7 +35,10 @@ export function RideSearchBar() {
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
   }, []);
 
   const handleSearch = useCallback(async (value: string) => {
@@ -69,26 +76,36 @@ export function RideSearchBar() {
   };
 
   function applyFilters() {
-    const params = new URLSearchParams();
-    if (query.trim()) params.set("destination", query.trim());
-    if (date) params.set("date", date);
-    const qs = params.toString();
-    router.push(qs ? `/rides?${qs}` : "/rides");
+    const maxPriceCents = parseMaxPrice(price);
+    if (price.trim() && maxPriceCents === undefined) {
+      setPriceError("Enter a price like 12.50, or leave blank.");
+      return;
+    }
+    setIsOpen(false);
+    router.push(rideSearchHref({
+      destination: query, date, maxPriceCents, lowestPriceFirst: sort === "price",
+    }));
   }
 
   function clearFilters() {
     setQuery("");
     setDate("");
+    setPrice("");
+    setPriceError("");
+    setSort("time");
+    setSuggestions([]);
+    setIsOpen(false);
     router.push("/rides");
   }
 
-  const hasFilters = searchParams.get("destination") || searchParams.get("date");
+  const hasFilters = filters.destination || filters.date ||
+    filters.maxPriceCents !== undefined || filters.lowestPriceFirst;
 
   return (
     <div className="mb-8 rounded-xl border border-gray-100 dark:border-clemson-orange/20 bg-background p-4 shadow-sm">
-      <div className="flex flex-col sm:flex-row items-end gap-3">
+      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_9rem_11rem_auto]">
         {/* Location search with autocomplete */}
-        <div className="flex-1 w-full relative" ref={containerRef}>
+        <div className="relative min-w-0" ref={containerRef}>
           <Input
             label="Destination"
             placeholder="Search by city or location..."
@@ -112,6 +129,7 @@ export function RideSearchBar() {
               ) : query ? (
                 <button
                   type="button"
+                  aria-label="Clear destination"
                   onClick={() => { setQuery(""); setSuggestions([]); setIsOpen(false); }}
                   className="pointer-events-auto cursor-pointer text-gray-400 hover:text-gray-600"
                 >
@@ -139,7 +157,7 @@ export function RideSearchBar() {
           )}
         </div>
 
-        <div className="w-full sm:w-56">
+        <div className="min-w-0">
           <DatePicker
             label="Date"
             value={date}
@@ -148,7 +166,38 @@ export function RideSearchBar() {
           />
         </div>
 
-        <Button type="button" onClick={applyFilters} className="w-full sm:w-auto">
+        <Input
+          label="Max per seat"
+          inputMode="decimal"
+          placeholder="Any price"
+          iconLeft={<DollarSign className="h-4 w-4" />}
+          value={price}
+          error={priceError}
+          onChange={(e) => {
+            setPrice(e.target.value);
+            setPriceError("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              applyFilters();
+            }
+          }}
+        />
+
+        <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium text-foreground">
+          Sort by
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            className="rounded-lg border border-gray-200 bg-background px-3 py-2 font-normal focus:border-clemson-orange dark:border-clemson-orange/20"
+          >
+            <option value="time">Earliest departure</option>
+            <option value="price">Lowest price</option>
+          </select>
+        </label>
+
+        <Button type="button" onClick={applyFilters} className="w-full sm:col-span-2 lg:col-span-1">
           <Search className="h-4 w-4" />
           Search
         </Button>
@@ -156,15 +205,15 @@ export function RideSearchBar() {
 
       {/* Active filters */}
       {hasFilters && (
-        <div className="mt-3 flex items-center gap-2 text-sm text-gray-500">
-          <span>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-gray-500">
+          <span role="status" className="min-w-0 break-words">
             Showing results
-            {searchParams.get("destination") && (
-              <> for <span className="font-medium text-foreground">&quot;{searchParams.get("destination")}&quot;</span></>
+            {filters.destination && <> for <strong>{filters.destination}</strong></>}
+            {filters.date && <> on <strong>{filters.date}</strong></>}
+            {filters.maxPriceCents !== undefined && (
+              <> up to <strong>${(filters.maxPriceCents / 100).toFixed(2)}</strong> per seat</>
             )}
-            {searchParams.get("date") && (
-              <> on <span className="font-medium text-foreground">{searchParams.get("date")}</span></>
-            )}
+            {filters.lowestPriceFirst && " · Lowest price first"}
           </span>
           <button
             type="button"
