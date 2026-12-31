@@ -1,4 +1,28 @@
-# Clemson Rideshare
+# TigerRide · Clemson Rideshare
+
+This is [Simon Lu](https://simonlu1.github.io/#tigerride)'s fork of the
+[CUhackit 2026 team project](https://github.com/Jviguy/clemson-rideshare).
+During the hackathon I helped connect AWS and PostgreSQL with the routing,
+authentication, and payment services.
+
+### Fare search in this fork
+
+On **Browse Rides**, set **Max per seat** to a dollar amount and choose
+**Lowest price** to compare rides. A $10 limit includes $10.00 fares but
+excludes $10.01. Enter 0 for free rides only, or leave the field blank for
+any fare. Rides at the same price appear in departure order.
+
+Searches can be bookmarked or shared. For example, `/rides?destination=Greenville&maxPrice=10.00&sort=price`
+filters for Greenville and caps the fare at $10 per seat. The server applies
+the limit in integer cents and sorts the results in PostgreSQL.
+
+Run the search tests with Node.js 24, without AWS or Stripe credentials:
+
+```sh
+node --test lib/ride-search.test.mjs
+```
+
+## About the project
 
 A modern rideshare application designed specifically for Clemson University students to coordinate long-distance commutes when traveling home for breaks. This platform allows students to share rides, split costs, and travel safely with fellow Tigers.
 
@@ -38,7 +62,7 @@ A modern rideshare application designed specifically for Clemson University stud
 
 1. Clone the repository:
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/SimonLu1/clemson-rideshare.git
    cd clemson-rideshare
    ```
 
