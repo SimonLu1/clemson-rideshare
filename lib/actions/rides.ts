@@ -9,12 +9,13 @@ import {
   notifications,
 } from "@/lib/db/schema";
 import { getSession } from "@/lib/auth/cognito";
+import type { RideSearchFilters } from "@/lib/ride-search";
 import {
   createPaymentHold,
   capturePayment,
   cancelPaymentHold,
 } from "@/lib/stripe";
-import { eq, and, desc, sql, gte, like, ilike, asc, or } from "drizzle-orm";
+import { eq, and, desc, sql, gte, lte, like, ilike, asc, or } from "drizzle-orm";
 import {
   EventBridgeClient,
   PutEventsCommand,
@@ -74,12 +75,6 @@ interface RideDetail extends RideWithDriver {
       email: string;
     };
   }[];
-}
-
-interface RideFilters {
-  destination?: string;
-  date?: string;
-  origin?: string;
 }
 
 // ── EventBridge helper (fire-and-forget) ──
@@ -261,7 +256,7 @@ export async function createRide(
 // ── 2. Get Rides ──
 
 export async function getRides(
-  filters?: RideFilters
+  filters?: RideSearchFilters & { origin?: string }
 ): Promise<RideWithDriver[]> {
   try {
     const conditions = [
@@ -281,6 +276,10 @@ export async function getRides(
 
     if (filters?.origin) {
       conditions.push(ilike(rides.originName, `%${filters.origin}%`));
+    }
+
+    if (filters?.maxPriceCents !== undefined) {
+      conditions.push(lte(rides.pricePerSeat, filters.maxPriceCents));
     }
 
     if (filters?.date) {
@@ -322,7 +321,10 @@ export async function getRides(
       .from(rides)
       .innerJoin(users, eq(rides.driverId, users.id))
       .where(and(...conditions))
-      .orderBy(asc(rides.departureTime));
+      .orderBy(
+        ...(filters?.lowestPriceFirst ? [asc(rides.pricePerSeat)] : []),
+        asc(rides.departureTime)
+      );
 
     return results;
   } catch (err: unknown) {
