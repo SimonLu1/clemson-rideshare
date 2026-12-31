@@ -1,26 +1,19 @@
 import Link from "next/link";
 import { Car } from "lucide-react";
 import { getRides } from "@/lib/actions/rides";
+import { readRideSearch, rideSearchHref, type RideSearchParams } from "@/lib/ride-search";
 import { Button } from "@/components/ui/Button";
 import { RideCard } from "@/components/rides/RideCard";
 import { RideSearchBar } from "@/components/rides/RideSearchBar";
 
 interface RidesPageProps {
-  searchParams: Promise<{
-    destination?: string;
-    date?: string;
-  }>;
+  searchParams: Promise<RideSearchParams>;
 }
 
 export default async function RidesPage({ searchParams }: RidesPageProps) {
-  const params = await searchParams;
-  const destination = params.destination ?? "";
-  const date = params.date ?? "";
-
-  const rides = await getRides({
-    destination: destination || undefined,
-    date: date || undefined,
-  });
+  const filters = readRideSearch(await searchParams);
+  const rides = await getRides(filters);
+  const hasFilters = filters.destination || filters.date || filters.maxPriceCents !== undefined;
 
   return (
     <div>
@@ -33,7 +26,7 @@ export default async function RidesPage({ searchParams }: RidesPageProps) {
       </div>
 
       {/* Search bar with autocomplete */}
-      <RideSearchBar />
+      <RideSearchBar key={rideSearchHref(filters)} filters={filters} />
 
       {/* Results grid */}
       {rides.length > 0 ? (
@@ -58,7 +51,7 @@ export default async function RidesPage({ searchParams }: RidesPageProps) {
             No rides found
           </h3>
           <p className="mt-1 max-w-sm text-sm text-gray-500">
-            {destination || date
+            {hasFilters
               ? "Try adjusting your filters or check back later for new rides."
               : "No one has posted a ride yet. Be the first!"}
           </p>
